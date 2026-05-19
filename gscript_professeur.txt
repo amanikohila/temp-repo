@@ -1,0 +1,91 @@
+const EXPECTED_HEADERS = [
+  "matricule",
+  "nom",
+  "prenom",
+  "email",
+  "telephone",
+  "date_naissance",
+  "adresse",
+  "grade",
+  "specialite",
+  "departement"
+];
+
+function doGet(e) {
+  const sheetId   = e.parameter.sheetId;
+  const sheetName = e.parameter.sheet || "Sheet1";
+  if (!sheetId) return respond({ ok: false, error: "Paramètre 'sheetId' manquant." });
+
+  try {
+    const ss    = SpreadsheetApp.openById(sheetId);
+    const sheet = ss.getSheetByName(sheetName) || ss.getSheets()[0];
+    const rows  = sheet.getDataRange().getValues();
+
+    if (rows.length < 2) return respond({ ok: false, error: "La feuille est vide ou ne contient que l'en-tête." });
+
+    const headers = rows[0].map((h) => String(h).trim().toLowerCase());
+    const missing = EXPECTED_HEADERS.filter((h) => !headers.includes(h));
+    if (missing.length > 0) return respond({ ok: false, error: `Colonnes manquantes : ${missing.join(", ")}` });
+
+    const idx = (key) => headers.indexOf(key);
+
+    const professors = rows
+      .slice(1)
+      .filter((row) => row.some((cell) => String(cell).trim() !== ""))
+      .map((row) => {
+        const matricule = String(row[idx("matricule")] ?? "").trim();
+        if (!matricule) return null;
+
+ 
+        let rawDate = row[idx("date_naissance")];
+        let date_naissance = "";
+        if (rawDate instanceof Date) {
+          date_naissance = Utilities.formatDate(rawDate, "GMT", "yyyy-MM-dd");
+        } else if (typeof rawDate === "string" && rawDate.trim()) {
+ 
+          date_naissance = rawDate.trim().replace(/\//g, "-");
+        }
+
+ 
+        let rawRecruit = idx("date_recrutement") >= 0 ? row[idx("date_recrutement")] : null;
+        let date_recrutement = "";
+        if (rawRecruit instanceof Date) {
+          date_recrutement = Utilities.formatDate(rawRecruit, "GMT", "yyyy-MM-dd");
+        } else if (typeof rawRecruit === "string" && rawRecruit.trim()) {
+          date_recrutement = rawRecruit.trim().replace(/\//g, "-");
+        } else {
+          date_recrutement = Utilities.formatDate(new Date(), "GMT", "yyyy-MM-dd");
+        }
+
+        return {
+          matricule:        matricule,
+          nom:              String(row[idx("nom")]         ?? "").trim(),
+          prenom:           String(row[idx("prenom")]      ?? "").trim(),
+          email:            String(row[idx("email")]       ?? "").trim(),
+          telephone:        String(row[idx("telephone")]   ?? "").trim(),
+          date_naissance:   date_naissance,
+          adresse:          String(row[idx("adresse")]     ?? "").trim(),
+          grade:            String(row[idx("grade")]       ?? "Assistant").trim(),
+          specialite:       String(row[idx("specialite")]  ?? "").trim(),
+          departement:      String(row[idx("departement")] ?? "").trim(),
+          date_recrutement: date_recrutement,
+        };
+      })
+      .filter(Boolean);
+
+    return respond({ ok: true, count: professors.length, professors });
+  } catch (err) {
+    return respond({ ok: false, error: "Impossible d'ouvrir la feuille : " + err.message });
+  }
+}
+
+ 
+function doOptions(e) {
+  return respond({ ok: true });
+}
+
+function respond(data) {
+  return ContentService
+    .createTextOutput(JSON.stringify(data))
+    .setMimeType(ContentService.MimeType.JSON);
+}

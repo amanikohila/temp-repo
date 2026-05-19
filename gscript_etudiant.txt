@@ -1,0 +1,122 @@
+const EXPECTED_HEADERS = [
+  "nom", "prenom", "login", "cin", "sexe",
+  "date de naissance", "lieu de naissance",
+  "adresse", "téléphone", "email",
+  "filière", "niveau", "groupe"
+];
+
+const HEADER_MAP = {
+  "nom":               "nom",
+  "prenom":            "prenom",
+  "login":             "login",
+  "cin":               "cin",
+  "sexe":              "sexe",
+  "date de naissance": "date_naissance",
+  "lieu de naissance": "lieu_naissance",
+  "adresse":           "adresse",
+  "téléphone":         "telephone",
+  "email":             "email",
+  "filière":           "filiere",
+  "niveau":            "niveau",
+  "groupe":            "groupe",
+};
+
+function doGet(e) {
+  const sheetId   = e.parameter.sheetId;
+  const sheetName = e.parameter.sheet || "Sheet1";
+
+  if (!sheetId)
+    return respond({ ok: false, error: "Paramètre 'sheetId' manquant." });
+
+  try {
+    const ss    = SpreadsheetApp.openById(sheetId);
+    const sheet = ss.getSheetByName(sheetName) || ss.getSheets()[0];
+    const rows  = sheet.getDataRange().getValues();
+
+    if (rows.length < 2)
+      return respond({ ok: false, error: "La feuille est vide ou ne contient que l'en-tête." });
+
+ 
+    const rawHeaders = rows[0].map((h) => String(h).trim().toLowerCase());
+
+ 
+    const missing = EXPECTED_HEADERS.filter((h) => !rawHeaders.includes(h));
+    if (missing.length > 0)
+      return respond({ ok: false, error: `Colonnes manquantes : ${missing.join(", ")}` });
+
+ 
+    const idx = {};
+    rawHeaders.forEach((h, i) => {
+      if (HEADER_MAP[h]) idx[HEADER_MAP[h]] = i;
+    });
+
+    const students = rows
+      .slice(1)
+      .filter((row) => row.some((cell) => String(cell).trim() !== ""))
+      .map((row) => {
+        const cin = String(row[idx["cin"]] ?? "").trim();
+        if (!cin) return null;
+
+ 
+        let date_naissance = null;
+        const rawDate = row[idx["date_naissance"]];
+        if (rawDate instanceof Date) {
+          const year = rawDate.getFullYear();
+          if (year > 1900) {
+            date_naissance = Utilities.formatDate(rawDate, "GMT", "yyyy-MM-dd");
+          }
+        } else if (typeof rawDate === "string" && rawDate.trim()) {
+          const normalized = rawDate.trim().replace(/\//g, "-");
+          if (normalized !== "0000-00-00" && !/^0+[-/]/.test(normalized)) {
+            date_naissance = normalized;
+          }
+        }
+
+ 
+        const rawSexe = String(row[idx["sexe"]] ?? "").trim().toLowerCase();
+        const sexe    = rawSexe.startsWith("m") ? "M"
+                      : rawSexe.startsWith("f") ? "F"
+                      : "";
+
+ 
+        const rawNiveau    = String(row[idx["niveau"]] ?? "").trim().toUpperCase();
+        const niveauMap    = { "1": "L1", "2": "L2", "3": "L3", "4": "M1", "5": "M2" };
+        const validNiveaux = ["L1", "L2", "L3", "M1", "M2", "D"];
+        const niveau       = validNiveaux.includes(rawNiveau)
+          ? rawNiveau
+          : niveauMap[rawNiveau] ?? "L1";
+
+        return {
+          cin,
+          nom:            String(row[idx["nom"]]            ?? "").trim(),
+          prenom:         String(row[idx["prenom"]]         ?? "").trim(),
+          login:          String(row[idx["login"]]          ?? "").trim(),
+          sexe,
+          email:          String(row[idx["email"]]          ?? "").trim(),
+          telephone:      String(row[idx["telephone"]]      ?? "").trim(),
+          date_naissance,
+          lieu_naissance: String(row[idx["lieu_naissance"]] ?? "").trim(),
+          adresse:        String(row[idx["adresse"]]        ?? "").trim(),
+          niveau,
+          filiere:        String(row[idx["filiere"]]        ?? "").trim(),
+          groupe:         String(row[idx["groupe"]]         ?? "").trim(),
+        };
+      })
+      .filter(Boolean);
+
+    return respond({ ok: true, count: students.length, students });
+
+  } catch (err) {
+    return respond({ ok: false, error: "Impossible d'ouvrir la feuille : " + err.message });
+  }
+}
+
+function doOptions(e) {
+  return respond({ ok: true });
+}
+
+function respond(data) {
+  return ContentService
+    .createTextOutput(JSON.stringify(data))
+    .setMimeType(ContentService.MimeType.JSON);
+}
